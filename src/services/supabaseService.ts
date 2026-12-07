@@ -1,0 +1,162 @@
+import {
+  buildSupabaseOrderPayload,
+  mapPortfolioRowToItem,
+  mapTemplateRowToItem,
+  type ConsultationFormInput,
+  type MappedShowcaseItem,
+  type PortfolioRow,
+  type WebsiteTemplateRow,
+} from '../utils/agencyLogic';
+
+export interface OrderSubmissionResult {
+  success: boolean;
+  trackingCode?: string;
+  error?: string;
+}
+
+async function getFallbackSupabaseClient() {
+  return import('../lib/supabase');
+}
+
+export async function submitOrderToSupabase(
+  input: ConsultationFormInput,
+): Promise<OrderSubmissionResult> {
+  // Primary path: same-origin Express backend forwards to Supabase orders table
+  // and safely falls back to server-side persistence if Supabase DNS/network is unreachable.
+  try {
+    const res = await fetch('/api/consultation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const data = (await res.json()) as {
+        success?: boolean;
+        trackingCode?: string;
+        requestId?: string;
+        error?: string;
+      };
+      if (res.ok && data.success) {
+        return {
+          success: true,
+          trackingCode:
+            data.trackingCode ||
+            data.requestId ||
+            `IRV-${Date.now().toString(36).toUpperCase()}`,
+        };
+      }
+      return {
+        success: false,
+        error:
+          data.error ||
+          'ثبت سفارش در سرور با خطا مواجه شد. لطفاً دوباره تلاش کنید یا با ما تماس بگیرید.',
+      };
+    }
+  } catch {
+    // Fall through to direct Supabase client if backend route is unavailable (e.g. static hosting)
+  }
+
+  const payload = buildSupabaseOrderPayload(input);
+  try {
+    const { supabase } = await getFallbackSupabaseClient();
+    const { error } = await supabase.from('orders').insert(payload);
+
+    if (error) {
+      return {
+        success: false,
+        error:
+          'ثبت سفارش در سرور با خطا مواجه شد. لطفاً دوباره تلاش کنید یا با ما تماس بگیرید.',
+      };
+    }
+
+    return {
+      success: true,
+      trackingCode: `IRV-${Date.now().toString(36).toUpperCase()}`,
+    };
+  } catch {
+    return {
+      success: false,
+      error:
+        'ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید یا با شماره 09170029069 تماس بگیرید.',
+    };
+  }
+}
+
+export async function fetchPublishedPortfolio(): Promise<MappedShowcaseItem[]> {
+  try {
+    const { supabase, SUPABASE_URL } = await getFallbackSupabaseClient();
+    const { data, error } = await supabase
+      .from('portfolio')
+      .select(
+        'id, title, category, description, cover_image, client_name, sort_order, is_published',
+      )
+      .eq('is_published', true)
+      .order('sort_order', { ascending: true });
+
+    if (error || !Array.isArray(data)) {
+      return [];
+    }
+
+    return (data as PortfolioRow[])
+      .filter((row) => Boolean(row?.title))
+      .map((row) => mapPortfolioRowToItem(row, SUPABASE_URL));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchActiveTemplates(): Promise<MappedShowcaseItem[]> {
+  try {
+    const { supabase, SUPABASE_URL } = await getFallbackSupabaseClient();
+    const { data, error } = await supabase
+      .from('website_templates')
+      .select(
+        'id, title, category, description, cover_image, demo_url, tags, sort_order, is_active',
+      )
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true });
+
+    if (error || !Array.isArray(data)) {
+      return [];
+    }
+
+    return (data as WebsiteTemplateRow[])
+      .filter((row) => Boolean(row?.title))
+      .map((row) => mapTemplateRowToItem(row, SUPABASE_URL));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchShowcaseItems(): Promise<MappedShowcaseItem[]> {
+  try {
+    const res = await fetch('/api/showcase');
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = (await res.json()) as { items?: MappedShowcaseItem[] };
+      if (Array.isArray(data.items)) {
+        return data.items;
+      }
+    }
+  } catch {
+    // Fall back to direct browser Supabase query when backend route is not mounted
+  }
+
+  const [portfolioItems, templateItems] = await Promise.all([
+    fetchPublishedPortfolio(),
+    fetchActiveTemplates(),
+  ]);
+
+  if (portfolioItems.length > 0 && templateItems.length > 0) {
+    return [...portfolioItems, ...templateItems];
+  }
+  if (portfolioItems.length > 0) {
+    return portfolioItems;
+  }
+  if (templateItems.length > 0) {
+    return templateItems;
+  }
+  return [];
+}
