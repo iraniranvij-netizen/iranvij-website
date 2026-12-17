@@ -10,15 +10,15 @@ interface HeroSectionProps {
 export function HeroSection({ onOpenConsultation }: HeroSectionProps) {
   const [imgError, setImgError] = useState(false);
 
-  const scrollToPortfolio = () => {
-    const el = document.querySelector('#portfolio');
+  const scrollToWebsiteTypes = () => {
+    const el = document.querySelector('#website-types');
     if (el) el.scrollIntoView({ behavior: 'smooth' });
   };
 
   return (
     <section
       id="hero"
-      className="relative pt-28 sm:pt-32 pb-16 sm:pb-24 px-4 sm:px-6 overflow-hidden"
+      className="relative pt-28 sm:pt-32 pb-16 sm:pb-24 px-4 sm:px-6 overflow-x-clip"
     >
       {/* Subtle purple ambient aura behind the hero */}
       <div
@@ -35,36 +35,32 @@ export function HeroSection({ onOpenConsultation }: HeroSectionProps) {
               aria-hidden="true"
               className="w-2 h-2 rounded-full bg-purple-400 shadow-[0_0_8px_#a855f7]"
             />
-            <span>آژانس طراحی سایت</span>
+            <span>استودیو طراحی و توسعه دیجیتال ایرانویج</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold leading-[1.22] text-white tracking-tight mb-5">
-            وب‌سایتی{' '}
-            <span className="text-neon-purple inline-block">فراتر</span>
-            <br className="hidden sm:inline" /> از تصور شما
+          <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] xl:text-[3rem] font-extrabold leading-[1.3] text-white tracking-tight mb-5">
+            کسب‌وکار شما، شایسته یک{' '}
+            <span className="text-neon-purple inline-block">حضور متفاوت</span>{' '}
+            در دنیای دیجیتال است.
           </h1>
 
           <p className="text-base sm:text-lg text-white/75 leading-relaxed max-w-xl mb-8">
-            ما در{' '}
-            <span className="font-latin font-semibold text-white" dir="ltr">
-              Iranvij
-            </span>{' '}
-            با طراحی وب‌سایت‌های مدرن، سریع و حرفه‌ای، کسب‌وکار شما را به دنیای دیجیتال وارد می‌کنیم.
+            از طراحی یک وب‌سایت خاص تا ساخت یک فروشگاه آنلاین کامل؛ ایرانویج ایده‌های شما را به تجربه‌ای حرفه‌ای، زیبا و کاربردی تبدیل می‌کند.
           </p>
 
           <div className="flex flex-wrap items-center gap-3.5 w-full sm:w-auto">
             <button
               type="button"
-              onClick={() => onOpenConsultation('سفارش طراحی سایت')}
+              onClick={() => onOpenConsultation('شروع پروژه من')}
               className="btn-purple-glow px-6 sm:px-7 py-3.5 rounded-full text-sm sm:text-base font-semibold text-white inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
             >
-              <span>سفارش طراحی سایت</span>
+              <span>شروع پروژه من</span>
               <ChevronLeft className="w-4 h-4" />
             </button>
 
             <button
               type="button"
-              onClick={scrollToPortfolio}
+              onClick={scrollToWebsiteTypes}
               className="btn-dark-glass px-6 sm:px-7 py-3.5 rounded-full text-sm sm:text-base font-medium text-white/90 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
             >
               <Monitor className="w-4 h-4 text-purple-300" />
@@ -88,7 +84,7 @@ export function HeroSection({ onOpenConsultation }: HeroSectionProps) {
                   <CloudImage
                     src={IRANVIJ_BRAND.heroLaptopImage}
                     fallbackSrc={IRANVIJ_BRAND.heroLaptopFallbackImage}
-                    alt="لپ‌تاپ سه‌بعدی نمایشگر وب‌سایت Iranvij"
+                    alt="طراحی سایت اختصاصی و واکنش‌گرا در آژانس دیجیتال ایرانویج (Iranvij)"
                     sizes="(max-width: 1024px) 92vw, 560px"
                     loading="eager"
                     decoding="sync"

@@ -5,6 +5,7 @@ import {
   type ConsultationFormInput,
   type MappedShowcaseItem,
   type PortfolioRow,
+  type ServiceOrderInput,
   type WebsiteTemplateRow,
 } from '../utils/agencyLogic';
 
@@ -18,11 +19,56 @@ async function getFallbackSupabaseClient() {
   return import('../lib/supabase');
 }
 
+export async function submitServiceOrder(
+  input: ServiceOrderInput,
+): Promise<OrderSubmissionResult> {
+  try {
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        success: false,
+        error: 'پاسخ نامعتبر از سرور دریافت شد. لطفاً دوباره تلاش کنید.',
+      };
+    }
+
+    const data = (await res.json()) as {
+      success?: boolean;
+      trackingCode?: string;
+      error?: string;
+    };
+
+    if (res.ok && data.success && data.trackingCode) {
+      return {
+        success: true,
+        trackingCode: data.trackingCode,
+      };
+    }
+
+    return {
+      success: false,
+      error:
+        data.error ||
+        'ثبت سفارش در سرور با خطا مواجه شد. لطفاً دوباره تلاش کنید.',
+    };
+  } catch {
+    return {
+      success: false,
+      error:
+        'ارتباط با سرور برقرار نشد. لطفاً اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.',
+    };
+  }
+}
+
 export async function submitOrderToSupabase(
   input: ConsultationFormInput,
 ): Promise<OrderSubmissionResult> {
-  // Primary path: same-origin Express backend forwards to Supabase orders table
-  // and safely falls back to server-side persistence if Supabase DNS/network is unreachable.
+  // Primary path: same-origin Express backend forwards to SQLite orders DB + Supabase
   try {
     const res = await fetch('/api/consultation', {
       method: 'POST',

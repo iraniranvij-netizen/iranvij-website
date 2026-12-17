@@ -1,5 +1,6 @@
 import {
   HOME_SEO,
+  LEGACY_SERVICE_SLUG_ALIASES,
   SERVICE_SEO_BY_SLUG,
   SERVICE_SEO_PAGES,
   type ServiceSeoPage,
@@ -14,11 +15,16 @@ export interface RouteSeoMetadata {
   ogTitle: string;
   ogDescription: string;
   ogImage: string;
+  ogImageAlt: string;
   servicePage: ServiceSeoPage | null;
   isNotFound: boolean;
+  noIndex?: boolean;
 }
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://iranvij.ir';
+const HOME_OG_IMAGE_PATH = '/assets/optimized/hero-laptop-1080w.webp';
+const LOGO_IMAGE_PATH =
+  '/assets/aistudio/file_00000000ddec8210aaaea8e19dd545a4_064bdac6.png';
 
 export function normalizePathname(pathname: string): string {
   const clean = pathname.split('?')[0]?.split('#')[0]?.trim() || '/';
@@ -37,8 +43,14 @@ export function resolveOrigin(rawOrigin?: string): string {
 export function resolveServicePageByPath(pathname: string): ServiceSeoPage | null {
   const normalized = normalizePathname(pathname);
   if (!normalized.startsWith('/services/')) return null;
-  const slug = normalized.slice('/services/'.length);
-  return SERVICE_SEO_BY_SLUG[slug] ?? null;
+  const rawSlug = normalized.slice('/services/'.length);
+  const resolvedSlug = LEGACY_SERVICE_SLUG_ALIASES[rawSlug] ?? rawSlug;
+  return SERVICE_SEO_BY_SLUG[resolvedSlug] ?? null;
+}
+
+export function isAdminPath(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
+  return normalized === '/admin' || normalized === '/admin/orders';
 }
 
 export function buildSeoMetadata(
@@ -47,12 +59,27 @@ export function buildSeoMetadata(
 ): RouteSeoMetadata {
   const origin = resolveOrigin(originInput);
   const normalized = normalizePathname(pathname);
+
+  if (isAdminPath(normalized)) {
+    return {
+      path: normalized,
+      canonicalUrl: `${origin}${normalized}`,
+      title: 'پنل مدیریت سفارش‌ها | Iranvij',
+      description: 'مدیریت سفارش‌های طراحی سایت آژانس دیجیتال Iranvij',
+      ogTitle: 'پنل مدیریت سفارش‌ها | Iranvij',
+      ogDescription: 'مدیریت سفارش‌های طراحی سایت آژانس دیجیتال Iranvij',
+      ogImage: `${origin}${LOGO_IMAGE_PATH}`,
+      ogImageAlt: 'لوگوی آژانس طراحی سایت ایرانویج (Iranvij)',
+      servicePage: null,
+      isNotFound: false,
+      noIndex: true,
+    };
+  }
+
   const servicePage = resolveServicePageByPath(normalized);
 
   if (servicePage) {
-    const ogImagePath =
-      servicePage.showcaseImage ||
-      '/assets/aistudio/file_00000000ddec8210aaaea8e19dd545a4_064bdac6.png';
+    const ogImagePath = servicePage.showcaseImage || HOME_OG_IMAGE_PATH;
     return {
       path: servicePage.path,
       canonicalUrl: `${origin}${servicePage.path}`,
@@ -63,22 +90,41 @@ export function buildSeoMetadata(
       ogImage: ogImagePath.startsWith('http')
         ? ogImagePath
         : `${origin}${ogImagePath}`,
+      ogImageAlt: servicePage.imageAlt,
       servicePage,
       isNotFound: false,
     };
   }
 
   const isHome = normalized === '/';
+  if (!isHome) {
+    return {
+      path: normalized,
+      canonicalUrl: `${origin}/`,
+      title: 'صفحه مورد نظر پیدا نشد (۴۰۴) | Iranvij',
+      description:
+        'صفحه درخواست‌شده در سایت ایرانویج پیدا نشد. می‌توانید از صفحه اصلی خدمات تخصصی طراحی سایت را مشاهده کنید.',
+      ogTitle: HOME_SEO.ogTitle,
+      ogDescription: HOME_SEO.ogDescription,
+      ogImage: `${origin}${HOME_OG_IMAGE_PATH}`,
+      ogImageAlt: 'طراحی سایت اختصاصی و واکنش‌گرا در آژانس دیجیتال ایرانویج',
+      servicePage: null,
+      isNotFound: true,
+      noIndex: true,
+    };
+  }
+
   return {
-    path: isHome ? '/' : normalized,
-    canonicalUrl: `${origin}${isHome ? '/' : normalized}`,
+    path: '/',
+    canonicalUrl: `${origin}/`,
     title: HOME_SEO.title,
     description: HOME_SEO.metaDescription,
     ogTitle: HOME_SEO.ogTitle,
     ogDescription: HOME_SEO.ogDescription,
-    ogImage: `${origin}/assets/aistudio/file_00000000ddec8210aaaea8e19dd545a4_064bdac6.png`,
+    ogImage: `${origin}${HOME_OG_IMAGE_PATH}`,
+    ogImageAlt: 'طراحی سایت اختصاصی و واکنش‌گرا در آژانس دیجیتال ایرانویج',
     servicePage: null,
-    isNotFound: !isHome,
+    isNotFound: false,
   };
 }
 
@@ -100,10 +146,14 @@ export function buildStructuredDataGraph(
       url: `${origin}/`,
       logo: {
         '@type': 'ImageObject',
-        url: `${origin}/assets/aistudio/file_00000000ddec8210aaaea8e19dd545a4_064bdac6.png`,
+        url: `${origin}${LOGO_IMAGE_PATH}`,
       },
       telephone: `+98${IRANVIJ_BRAND.phoneDisplay.replace(/^0/, '')}`,
       sameAs: [IRANVIJ_BRAND.telegramHref, IRANVIJ_BRAND.instagramHref],
+      address: {
+        '@type': 'PostalAddress',
+        addressCountry: 'IR',
+      },
       contactPoint: {
         '@type': 'ContactPoint',
         telephone: `+98${IRANVIJ_BRAND.phoneDisplay.replace(/^0/, '')}`,
@@ -147,13 +197,28 @@ export function buildStructuredDataGraph(
       serviceType: sp.navLabel,
       description: sp.metaDescription,
       url: `${origin}${sp.path}`,
+      image: meta.ogImage,
       provider: { '@id': organizationId },
       areaServed: {
         '@type': 'Country',
         name: 'Iran',
       },
     });
-  } else {
+
+    if (sp.faqs.length > 0) {
+      graph.push({
+        '@type': 'FAQPage',
+        mainEntity: sp.faqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer,
+          },
+        })),
+      });
+    }
+  } else if (!meta.isNotFound) {
     graph.push({
       '@type': 'BreadcrumbList',
       itemListElement: [
@@ -172,6 +237,7 @@ export function buildStructuredDataGraph(
       serviceType: 'Web Design & Technical SEO',
       description: HOME_SEO.metaDescription,
       url: `${origin}/`,
+      image: meta.ogImage,
       provider: { '@id': organizationId },
       areaServed: {
         '@type': 'Country',
@@ -204,6 +270,7 @@ export function generateRobotsTxt(originInput?: string): string {
     'User-agent: *',
     'Allow: /',
     'Disallow: /api/',
+    'Disallow: /admin',
     '',
     `Sitemap: ${origin}/sitemap.xml`,
     '',
@@ -264,7 +331,7 @@ export function injectSeoIntoHtml(
   const seoHeadBlock = `
     <title>${escapeHtmlAttr(meta.title)}</title>
     <meta name="description" content="${escapeHtmlAttr(meta.description)}" />
-    <meta name="robots" content="${meta.isNotFound ? 'noindex, follow' : 'index, follow, max-image-preview:large'}" />
+    <meta name="robots" content="${meta.isNotFound || meta.noIndex ? 'noindex, follow' : 'index, follow, max-image-preview:large'}" />
     <link rel="canonical" href="${escapeHtmlAttr(meta.canonicalUrl)}" />
     <meta property="og:title" content="${escapeHtmlAttr(meta.ogTitle)}" />
     <meta property="og:description" content="${escapeHtmlAttr(meta.ogDescription)}" />
@@ -273,6 +340,7 @@ export function injectSeoIntoHtml(
     <meta property="og:locale" content="fa_IR" />
     <meta property="og:url" content="${escapeHtmlAttr(meta.canonicalUrl)}" />
     <meta property="og:image" content="${escapeHtmlAttr(meta.ogImage)}" />
+    <meta property="og:image:alt" content="${escapeHtmlAttr(meta.ogImageAlt)}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escapeHtmlAttr(meta.ogTitle)}" />
     <meta name="twitter:description" content="${escapeHtmlAttr(meta.ogDescription)}" />

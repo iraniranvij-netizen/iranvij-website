@@ -168,5 +168,49 @@ export const LOCAL_OPTIMIZED_IMAGE_MAP: Record<string, OptimizedLocalImageMeta> 
     width: 941,
     height: 1671,
   },
+  '/assets/aistudio/file_0000000086ac821087e835968d3ed073_d9411e97.png': {
+    webpSrcSet:
+      '/assets/optimized/showcase-fashion-640w.webp 640w, /assets/optimized/showcase-fashion-1200w.webp 1200w',
+    width: 1536,
+    height: 1024,
+  },
+  '/assets/aistudio/file_00000000e2808243808b8ec780bbd00a_6efd08e1.png': {
+    webpSrcSet:
+      '/assets/optimized/showcase-cafe-640w.webp 640w, /assets/optimized/showcase-cafe-1200w.webp 1200w',
+    width: 1536,
+    height: 1024,
+  },
+  '/assets/aistudio/file_00000000883481f4a348636b3164567e_1a6b8b47.png': {
+    webpSrcSet:
+      '/assets/optimized/showcase-cosmetics-640w.webp 640w, /assets/optimized/showcase-cosmetics-1200w.webp 1200w',
+    width: 1536,
+    height: 1024,
+  },
+  '/assets/aistudio/file_00000000f21881f482b7d305d72cba2e_b3f873d7.png': {
+    webpSrcSet:
+      '/assets/optimized/showcase-corporate-640w.webp 640w, /assets/optimized/showcase-corporate-1200w.webp 1200w',
+    width: 1672,
+    height: 941,
+  },
+  '/assets/aistudio/file_00000000c49c8210886fedbdc3d129ac_e5e9831c.png': {
+    webpSrcSet:
+      '/assets/optimized/showcase-education-640w.webp 640w, /assets/optimized/showcase-education-1200w.webp 1200w',
+    width: 1672,
+    height: 941,
+  },
+  '/assets/aistudio/file_00000000b3288210a6c42b7eb230d526_ecdcc77d.png': {
+    webpSrcSet:
+      '/assets/optimized/showcase-tourism-640w.webp 640w, /assets/optimized/showcase-tourism-1200w.webp 1200w',
+    width: 1672,
+    height: 941,
+  },
+  '/assets/aistudio/file_0000000032fc81f498600696bfc8f5f1_6df0efba.png': {
+    webpSrcSet:
+      '/assets/optimized/showcase-accessories-640w.webp 640w, /assets/optimized/showcase-accessories-1200w.webp 1200w',
+    width: 1672,
+    height: 941,
+  },
 };
+
+
 

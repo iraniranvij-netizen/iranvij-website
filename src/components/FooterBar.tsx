@@ -24,6 +24,7 @@ export function FooterBar({ onNavigate }: FooterBarProps) {
           <a
             href="/"
             onClick={(e) => handleLinkClick(e, '/')}
+            aria-label="بازگشت به صفحه اصلی آژانس طراحی سایت ایرانویج"
             className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 rounded-lg"
             dir="ltr"
           >
@@ -31,7 +32,7 @@ export function FooterBar({ onNavigate }: FooterBarProps) {
               <CloudImage
                 src={IRANVIJ_BRAND.logoImage}
                 fallbackSrc={IRANVIJ_BRAND.logoFallbackImage}
-                alt={`لوگوی ${IRANVIJ_BRAND.name}`}
+                alt="لوگوی آژانس طراحی سایت ایرانویج (Iranvij)"
                 sizes="40px"
                 loading="lazy"
                 decoding="async"
@@ -85,7 +86,7 @@ export function FooterBar({ onNavigate }: FooterBarProps) {
           </div>
         </div>
 
-        {/* Clean SEO internal links to specialized service landing pages */}
+        {/* Clean SEO internal links to specialized service landing pages & admin orders panel */}
         <nav
           aria-label="صفحات خدمات تخصصی طراحی سایت"
           className="border-t border-white/[0.07] pt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] sm:text-xs text-white/55"
@@ -100,6 +101,16 @@ export function FooterBar({ onNavigate }: FooterBarProps) {
               {service.navLabel}
             </a>
           ))}
+          <span aria-hidden="true" className="text-white/20">
+            ·
+          </span>
+          <a
+            href="/admin"
+            onClick={(e) => handleLinkClick(e, '/admin')}
+            className="py-1 text-purple-300/80 hover:text-purple-200 transition-colors"
+          >
+            پنل مدیریت سفارش‌ها
+          </a>
         </nav>
       </div>
     </footer>

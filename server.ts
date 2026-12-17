@@ -1,15 +1,17 @@
 import 'dotenv/config';
-import express, { type Request } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createClient } from '@supabase/supabase-js';
 import {
   buildSupabaseOrderPayload,
-  isSupabaseNetworkError,
+  generateTrackingCode,
   mapPortfolioRowToItem,
   mapTemplateRowToItem,
+  normalizeIranianPhone,
   validateConsultationForm,
+  validateServiceOrderForm,
   type PortfolioRow,
   type WebsiteTemplateRow,
 } from './src/utils/agencyLogic';
@@ -18,7 +20,23 @@ import {
   generateRobotsTxt,
   generateSitemapXml,
   injectSeoIntoHtml,
+  normalizePathname,
+  resolveServicePageByPath,
 } from './src/utils/seoLogic';
+import {
+  insertOrderRecord,
+  isValidOrderStatus,
+  listOrders,
+  markOrderSyncedToSupabase,
+  updateOrderStatusById,
+} from './server/ordersDb';
+import {
+  claimFirstRunAdminPasscode,
+  createAdminSessionToken,
+  getAdminAuthStatus,
+  verifyAdminPasscode,
+  verifyAdminSessionToken,
+} from './server/adminAuth';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,9 +56,6 @@ const serverSupabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   },
 });
 
-const BACKUP_DIR = path.resolve(__dirname, '.data');
-const BACKUP_ORDERS_FILE = path.join(BACKUP_DIR, 'consultations-backup.json');
-
 function getRequestOrigin(req: Request): string {
   const configuredAppUrl = process.env.APP_URL?.trim();
   if (configuredAppUrl) {
@@ -55,25 +70,30 @@ function getRequestOrigin(req: Request): string {
   return `${proto}://${host}`;
 }
 
-function saveConsultationBackup(record: Record<string, unknown>) {
+function requireAdminAuth(req: Request, res: Response, next: NextFunction) {
+  const authHeader = req.get('authorization');
+  if (!verifyAdminSessionToken(authHeader)) {
+    res.status(401).json({
+      error: 'دسترسی غیرمجاز است. لطفاً ابتدا وارد پنل مدیریت شوید.',
+    });
+    return;
+  }
+  next();
+}
+
+async function trySyncSupabaseOrder(
+  trackingCode: string,
+  payload: ReturnType<typeof buildSupabaseOrderPayload>,
+): Promise<boolean> {
   try {
-    fs.mkdirSync(BACKUP_DIR, { recursive: true });
-    let existing: unknown[] = [];
-    if (fs.existsSync(BACKUP_ORDERS_FILE)) {
-      const raw = fs.readFileSync(BACKUP_ORDERS_FILE, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        existing = parsed;
-      }
+    const { error } = await serverSupabase.from('orders').insert(payload);
+    if (!error) {
+      markOrderSyncedToSupabase(trackingCode);
+      return true;
     }
-    existing.push(record);
-    fs.writeFileSync(
-      BACKUP_ORDERS_FILE,
-      JSON.stringify(existing, null, 2),
-      'utf8',
-    );
-  } catch (err) {
-    console.warn('Could not write local consultation backup:', err);
+    return false;
+  } catch {
+    return false;
   }
 }
 
@@ -155,19 +175,104 @@ async function startServer() {
     }
   });
 
-  app.post('/api/consultation', async (req, res) => {
-    const { name, phone, plan, notes } = req.body as {
-      name?: string;
-      phone?: string;
-      plan?: string;
-      notes?: string;
+  // Dedicated Service Order API (persisted in SQLite + synced to Supabase)
+  app.post('/api/orders', async (req, res) => {
+    const body = req.body as {
+      name?: unknown;
+      phone?: unknown;
+      businessName?: unknown;
+      websiteType?: unknown;
+      budget?: unknown;
+      notes?: unknown;
     };
 
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const businessName =
+      typeof body.businessName === 'string' ? body.businessName.trim() : '';
+    const websiteType =
+      typeof body.websiteType === 'string' ? body.websiteType.trim() : '';
+    const budget = typeof body.budget === 'string' ? body.budget.trim() : '';
+    const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+
+    const validation = validateServiceOrderForm({
+      name,
+      phone,
+      businessName,
+      websiteType: websiteType || 'سفارش طراحی سایت',
+      budget,
+      notes,
+    });
+
+    if (!validation.valid || !websiteType) {
+      res.status(400).json({
+        error:
+          validation.errors.name ||
+          validation.errors.phone ||
+          (!websiteType ? 'نوع سایت مشخص نشده است.' : undefined) ||
+          'لطفاً فیلدهای الزامی فرم را به‌درستی تکمیل کنید.',
+      });
+      return;
+    }
+
+    const trackingCode = generateTrackingCode();
+    try {
+      const created = insertOrderRecord({
+        trackingCode,
+        customerName: name,
+        phone: normalizeIranianPhone(phone),
+        businessName: businessName || null,
+        websiteType,
+        budget: budget || null,
+        description: notes || null,
+        source: 'service_page',
+      });
+
+      const supabasePayload = buildSupabaseOrderPayload({
+        name,
+        phone,
+        plan: websiteType,
+        businessName,
+        budget,
+        notes,
+      });
+      const synced = await trySyncSupabaseOrder(trackingCode, supabasePayload);
+
+      res.status(201).json({
+        success: true,
+        trackingCode: created.trackingCode,
+        order: { ...created, syncedToSupabase: synced },
+      });
+    } catch (err) {
+      console.error('SQLite order insert failed:', err);
+      res.status(500).json({
+        error: 'ذخیره سفارش در دیتابیس با خطا مواجه شد. لطفاً دوباره تلاش کنید.',
+      });
+    }
+  });
+
+  // Consultation modal API (persists to SQLite orders DB + syncs to Supabase)
+  app.post('/api/consultation', async (req, res) => {
+    const body = req.body as {
+      name?: unknown;
+      phone?: unknown;
+      plan?: unknown;
+      notes?: unknown;
+    };
+
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const plan =
+      typeof body.plan === 'string' && body.plan.trim()
+        ? body.plan.trim()
+        : 'مشاوره رایگان';
+    const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+
     const validation = validateConsultationForm({
-      name: typeof name === 'string' ? name : '',
-      phone: typeof phone === 'string' ? phone : '',
-      plan: typeof plan === 'string' ? plan : 'مشاوره رایگان',
-      notes: typeof notes === 'string' ? notes : '',
+      name,
+      phone,
+      plan,
+      notes,
     });
 
     if (!validation.valid) {
@@ -180,74 +285,105 @@ async function startServer() {
       return;
     }
 
-    const payload = buildSupabaseOrderPayload({
-      name: name ?? '',
-      phone: phone ?? '',
-      plan: typeof plan === 'string' ? plan : 'مشاوره رایگان',
-      notes: typeof notes === 'string' ? notes : '',
-    });
-    const trackingCode = `IRV-${Date.now().toString(36).toUpperCase()}`;
-
+    const trackingCode = generateTrackingCode();
     try {
-      const { error } = await serverSupabase.from('orders').insert(payload);
+      const created = insertOrderRecord({
+        trackingCode,
+        customerName: name,
+        phone: normalizeIranianPhone(phone),
+        businessName: null,
+        websiteType: plan,
+        budget: null,
+        description: notes || null,
+        source: 'main_website',
+      });
 
-      if (!error) {
-        res.json({
-          success: true,
-          requestId: trackingCode,
-          trackingCode,
-          syncedToSupabase: true,
-          receivedAt: new Date().toISOString(),
-        });
-        return;
-      }
+      const supabasePayload = buildSupabaseOrderPayload({
+        name,
+        phone,
+        plan,
+        notes,
+      });
+      const synced = await trySyncSupabaseOrder(trackingCode, supabasePayload);
 
-      if (isSupabaseNetworkError(error.message)) {
-        saveConsultationBackup({
-          ...payload,
-          trackingCode,
-          receivedAt: new Date().toISOString(),
-        });
-        res.json({
-          success: true,
-          requestId: trackingCode,
-          trackingCode,
-          syncedToSupabase: false,
-          storedLocally: true,
-          receivedAt: new Date().toISOString(),
-        });
-        return;
-      }
-
-      console.warn('Supabase order insert rejected:', error.code, error.message);
-      res.status(502).json({
-        error:
-          'ثبت سفارش در سرور با خطا مواجه شد. لطفاً دوباره تلاش کنید یا با ما تماس بگیرید.',
+      res.json({
+        success: true,
+        requestId: created.trackingCode,
+        trackingCode: created.trackingCode,
+        syncedToSupabase: synced,
+        receivedAt: created.createdAt,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (isSupabaseNetworkError(message)) {
-        saveConsultationBackup({
-          ...payload,
-          trackingCode,
-          receivedAt: new Date().toISOString(),
-        });
-        res.json({
-          success: true,
-          requestId: trackingCode,
-          trackingCode,
-          syncedToSupabase: false,
-          storedLocally: true,
-          receivedAt: new Date().toISOString(),
-        });
-        return;
-      }
-
+      console.error('SQLite consultation insert failed:', err);
       res.status(500).json({
         error:
           'ثبت سفارش در سرور با خطا مواجه شد. لطفاً دوباره تلاش کنید یا با ما تماس بگیرید.',
       });
     }
+  });
+
+  // Admin authentication & order management routes
+  app.get('/api/admin/status', (_req, res) => {
+    res.json(getAdminAuthStatus());
+  });
+
+  app.post('/api/admin/setup', (req, res) => {
+    const { passcode } = (req.body ?? {}) as { passcode?: unknown };
+    if (typeof passcode !== 'string') {
+      res.status(400).json({ error: 'رمز عبور نامعتبر است.' });
+      return;
+    }
+
+    const result = claimFirstRunAdminPasscode(passcode);
+    if (!result.ok) {
+      res.status(result.error?.includes('قبلاً') ? 409 : 400).json({
+        error: result.error,
+      });
+      return;
+    }
+
+    const token = createAdminSessionToken();
+    res.status(201).json({ success: true, token });
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    const { passcode } = (req.body ?? {}) as { passcode?: unknown };
+    if (typeof passcode !== 'string' || !verifyAdminPasscode(passcode)) {
+      res.status(401).json({ error: 'رمز عبور اشتباه است.' });
+      return;
+    }
+
+    const token = createAdminSessionToken();
+    res.json({ success: true, token });
+  });
+
+  app.get('/api/admin/orders', requireAdminAuth, (req, res) => {
+    const status =
+      typeof req.query.status === 'string' ? req.query.status : 'all';
+    const search = typeof req.query.q === 'string' ? req.query.q : '';
+    const orders = listOrders({ status, search });
+    res.json({ orders });
+  });
+
+  app.patch('/api/admin/orders/:id', requireAdminAuth, (req, res) => {
+    const orderId = Number(req.params.id);
+    const { status } = (req.body ?? {}) as { status?: unknown };
+
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      res.status(400).json({ error: 'شناسه سفارش نامعتبر است.' });
+      return;
+    }
+    if (typeof status !== 'string' || !isValidOrderStatus(status)) {
+      res.status(400).json({ error: 'وضعیت سفارش نامعتبر است.' });
+      return;
+    }
+
+    const updated = updateOrderStatusById(orderId, status);
+    if (!updated) {
+      res.status(404).json({ error: 'سفارش مورد نظر پیدا نشد.' });
+      return;
+    }
+    res.json({ success: true, order: updated });
   });
 
   if (process.env.NODE_ENV !== 'production') {
@@ -260,6 +396,12 @@ async function startServer() {
 
     app.get('*', async (req, res, next) => {
       try {
+        const cleanPath = normalizePathname(req.path);
+        const aliasedService = resolveServicePageByPath(cleanPath);
+        if (aliasedService && aliasedService.path !== cleanPath) {
+          res.redirect(301, aliasedService.path);
+          return;
+        }
         const template = fs.readFileSync(
           path.resolve(__dirname, 'index.html'),
           'utf8',
@@ -292,6 +434,12 @@ async function startServer() {
     app.use(express.static(distDir, { maxAge: '1h', index: false }));
 
     app.get('*', (req, res) => {
+      const cleanPath = normalizePathname(req.path);
+      const aliasedService = resolveServicePageByPath(cleanPath);
+      if (aliasedService && aliasedService.path !== cleanPath) {
+        res.redirect(301, aliasedService.path);
+        return;
+      }
       const indexFile = path.join(distDir, 'index.html');
       if (!fs.existsSync(indexFile)) {
         res.status(404).send('Build output not found.');
