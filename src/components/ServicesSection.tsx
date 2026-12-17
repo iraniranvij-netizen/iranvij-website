@@ -25,11 +25,14 @@ export function ServicesSection() {
               aria-hidden="true"
               className="w-1.5 h-1.5 rounded-full bg-purple-400 shadow-[0_0_8px_#a855f7]"
             />
-            <span>خدمات ما</span>
+            <span>خدمات تخصصی ایرانویج</span>
           </div>
-          <h2 className="text-2xl sm:text-4xl font-extrabold text-white">
-            راهکارهای حرفه‌ای برای رشد شما
+          <h2 className="text-2xl sm:text-4xl font-extrabold text-white mb-3 [text-wrap:balance]">
+            راهکارهای دیجیتال برای ساختن آینده کسب‌وکار شما
           </h2>
+          <p className="text-sm sm:text-base text-white/70 max-w-2xl leading-relaxed">
+            هر کسب‌وکار داستان و نیاز متفاوتی دارد. ما با شناخت اهداف شما، وب‌سایتی طراحی می‌کنیم که علاوه بر ظاهر جذاب، تجربه کاربری مناسبی داشته باشد و مسیر ارتباط با مشتریان را ساده‌تر کند.
+          </p>
         </div>
 
         {/* 4 Glassmorphic Cards matching Reference */}

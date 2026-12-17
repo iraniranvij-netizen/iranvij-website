@@ -9,6 +9,15 @@ export interface ConsultationFormInput {
   notes?: string;
 }
 
+export interface ServiceOrderInput {
+  name: string;
+  phone: string;
+  businessName?: string;
+  websiteType: string;
+  budget?: string;
+  notes?: string;
+}
+
 export interface ValidationResult {
   valid: boolean;
   errors: {
@@ -16,6 +25,36 @@ export interface ValidationResult {
     phone?: string;
   };
 }
+
+export const ORDER_BUDGET_OPTIONS = [
+  '۱۰ تا ۲۰ میلیون تومان',
+  '۲۰ تا ۴۰ میلیون تومان',
+  '۴۰ تا ۷۰ میلیون تومان',
+  'بیشتر از ۷۰ میلیون تومان',
+  'نیاز به مشاوره و برآورد دقیق',
+] as const;
+
+export const ORDER_STATUS_META: Record<
+  'new' | 'reviewing' | 'contacted' | 'completed',
+  { label: string; badgeClass: string }
+> = {
+  new: {
+    label: 'سفارش جدید',
+    badgeClass: 'bg-purple-500/20 text-purple-200 border-purple-400/45',
+  },
+  reviewing: {
+    label: 'در حال بررسی',
+    badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/45',
+  },
+  contacted: {
+    label: 'تماس گرفته شد',
+    badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/45',
+  },
+  completed: {
+    label: 'تکمیل شده',
+    badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45',
+  },
+};
 
 export interface SupabaseOrderInsertPayload {
   customer_name: string;
@@ -121,15 +160,46 @@ export function validateConsultationForm(
   };
 }
 
+export function validateServiceOrderForm(
+  input: ServiceOrderInput,
+): ValidationResult {
+  return validateConsultationForm({
+    name: input.name,
+    phone: input.phone,
+    plan: input.websiteType,
+    notes: input.notes,
+  });
+}
+
+export function generateTrackingCode(nowMs = Date.now(), randomSuffix?: string): string {
+  const timePart = nowMs.toString(36).toUpperCase().slice(-5);
+  const randPart = (
+    randomSuffix ?? Math.floor(100 + Math.random() * 900).toString()
+  )
+    .toUpperCase()
+    .slice(0, 4);
+  return `IRV-${timePart}-${randPart}`;
+}
+
 export function buildSupabaseOrderPayload(
-  input: ConsultationFormInput,
+  input: ConsultationFormInput & { businessName?: string; budget?: string },
 ): SupabaseOrderInsertPayload {
-  const cleanNotes = input.notes?.trim() ?? '';
+  const parts: string[] = [];
+  if (input.businessName?.trim()) {
+    parts.push(`کسب‌وکار: ${input.businessName.trim()}`);
+  }
+  if (input.budget?.trim()) {
+    parts.push(`بودجه تقریبی: ${input.budget.trim()}`);
+  }
+  if (input.notes?.trim()) {
+    parts.push(input.notes.trim());
+  }
+  const combinedDescription = parts.join(' | ');
   return {
     customer_name: input.name.trim(),
     phone: normalizeIranianPhone(input.phone),
     website_type: input.plan.trim() || 'سفارش طراحی سایت',
-    description: cleanNotes.length > 0 ? cleanNotes : null,
+    description: combinedDescription.length > 0 ? combinedDescription : null,
     source: 'main_website',
   };
 }
@@ -253,3 +323,22 @@ export function isSupabaseNetworkError(message: string | null | undefined): bool
     normalized.includes('network')
   );
 }
+
+export function pickClosestSlideIndex(
+  cardCenters: number[],
+  viewportCenter: number,
+): number {
+  if (cardCenters.length === 0) return 0;
+  let bestIndex = 0;
+  let minDistance = Math.abs(cardCenters[0] - viewportCenter);
+
+  for (let i = 1; i < cardCenters.length; i += 1) {
+    const dist = Math.abs(cardCenters[i] - viewportCenter);
+    if (dist < minDistance) {
+      minDistance = dist;
+      bestIndex = i;
+    }
+  }
+  return bestIndex;
+}
+

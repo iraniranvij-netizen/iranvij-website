@@ -3,20 +3,25 @@ import assert from 'node:assert/strict';
 import {
   buildSupabaseOrderPayload,
   createSubmissionFingerprint,
+  generateTrackingCode,
   getSlidePlacement,
   isDuplicateSubmission,
   isSupabaseNetworkError,
   mapPortfolioRowToItem,
   mapTemplateRowToItem,
   normalizeIranianPhone,
+  pickClosestSlideIndex,
   resolveSupabaseMediaUrl,
   validateConsultationForm,
+  validateServiceOrderForm,
   wrapIndex,
 } from './agencyLogic';
+import { WEBSITE_TYPES } from '../data/iranvijData';
 import {
   CLOUDINARY_ASSETS,
   CLOUDINARY_CLOUD_NAME,
   CLOUDINARY_PUBLIC_IDS,
+  LOCAL_OPTIMIZED_IMAGE_MAP,
   buildCloudinaryImageUrl,
   buildCloudinaryResponsiveSrcSet,
 } from '../lib/cloudinary';
@@ -26,8 +31,19 @@ import {
   generateRobotsTxt,
   generateSitemapXml,
   injectSeoIntoHtml,
+  isAdminPath,
 } from './seoLogic';
-import { SERVICE_SEO_PAGES } from '../data/seoPages';
+import { SERVICE_SEO_BY_SLUG, SERVICE_SEO_PAGES } from '../data/seoPages';
+import {
+  deleteOrderById,
+  insertOrderRecord,
+  listOrders,
+  updateOrderStatusById,
+} from '../../server/ordersDb';
+import {
+  createAdminSessionToken,
+  verifyAdminSessionToken,
+} from '../../server/adminAuth';
 
 test('wrapIndex wraps negative and overflowing indices', () => {
   assert.equal(wrapIndex(0, 3), 0);
@@ -56,7 +72,7 @@ test('normalizeIranianPhone converts Persian numerals and strips separators', ()
   assert.equal(normalizeIranianPhone(' +98 917 002 9069 '), '+989170029069');
 });
 
-test('validateConsultationForm enforces name and Iranian mobile number rules', () => {
+test('validateConsultationForm & validateServiceOrderForm enforce name and Iranian mobile rules', () => {
   const validResult = validateConsultationForm({
     name: 'علی رضایی',
     phone: '۰۹۱۷۰۰۲۹۰۶۹',
@@ -73,21 +89,37 @@ test('validateConsultationForm enforces name and Iranian mobile number rules', (
   assert.equal(invalidResult.valid, false);
   assert.ok(invalidResult.errors.name);
   assert.ok(invalidResult.errors.phone);
+
+  const validOrder = validateServiceOrderForm({
+    name: 'مهسا کریمی',
+    phone: '09121234567',
+    businessName: 'مزون رز',
+    websiteType: 'طراحی سایت پوشاک و لباس',
+    notes: 'فیلتر سایز و درگاه پرداخت',
+  });
+  assert.equal(validOrder.valid, true);
 });
 
-test('buildSupabaseOrderPayload maps form input to orders schema with main_website source', () => {
+test('generateTrackingCode generates prefixed tracking code', () => {
+  const code = generateTrackingCode(1700000000000, '742');
+  assert.ok(code.startsWith('IRV-'));
+  assert.ok(code.endsWith('-742'));
+});
+
+test('buildSupabaseOrderPayload maps form & service order fields to orders schema', () => {
   const payload = buildSupabaseOrderPayload({
     name: '  سارا محمدی  ',
     phone: '۰۹۱۷-۰۰۲-۹۰۶۹',
-    plan: 'پلن حرفه‌ای',
+    plan: 'طراحی سایت پوشاک و لباس',
+    businessName: 'مزون سارا',
     notes: '  سایت فروشگاهی  ',
   });
 
   assert.deepEqual(payload, {
     customer_name: 'سارا محمدی',
     phone: '09170029069',
-    website_type: 'پلن حرفه‌ای',
-    description: 'سایت فروشگاهی',
+    website_type: 'طراحی سایت پوشاک و لباس',
+    description: 'کسب‌وکار: مزون سارا | سایت فروشگاهی',
     source: 'main_website',
   });
 });
@@ -207,20 +239,49 @@ test('buildCloudinaryResponsiveSrcSet creates multi-width f_auto,q_auto variants
   assert.equal(buildCloudinaryResponsiveSrcSet('/assets/aistudio/demo.png'), undefined);
 });
 
-test('SEO metadata, JSON-LD, robots.txt, and sitemap.xml cover home and all 7 service pages', () => {
+test('SEO metadata, JSON-LD, robots.txt, and sitemap.xml cover home, 7 service pages, and /admin noindex', () => {
   assert.equal(SERVICE_SEO_PAGES.length, 7);
+  assert.equal(isAdminPath('/admin'), true);
+  assert.equal(isAdminPath('/admin/orders'), true);
+  assert.equal(isAdminPath('/services/cosmetics-website-design'), false);
 
   const homeMeta = buildSeoMetadata('/', 'https://iranvij.ir');
   assert.equal(homeMeta.isNotFound, false);
   assert.equal(homeMeta.canonicalUrl, 'https://iranvij.ir/');
+  assert.ok(homeMeta.ogImageAlt.trim().length > 10);
   assert.ok(homeMeta.description.length >= 120 && homeMeta.description.length <= 165);
 
   const titles = new Set<string>([homeMeta.title]);
   const descs = new Set<string>([homeMeta.description]);
+  const altTexts = new Set<string>();
   for (const page of SERVICE_SEO_PAGES) {
+    assert.equal(
+      page.siteFeatures.length,
+      6,
+      `Expected 6 siteFeatures on ${page.slug}`,
+    );
+    assert.ok(
+      page.uiUxDescription.trim().length > 20,
+      `Expected uiUxDescription on ${page.slug}`,
+    );
+    assert.ok(
+      page.cmsCapabilities.length >= 4,
+      `Expected >= 4 cmsCapabilities on ${page.slug}`,
+    );
+    assert.ok(
+      page.imageAlt.trim().length > 15 && !altTexts.has(page.imageAlt),
+      `Expected unique descriptive imageAlt on ${page.slug}`,
+    );
+    altTexts.add(page.imageAlt);
+    assert.ok(
+      page.showcaseImage.startsWith('/assets/aistudio/') &&
+        Boolean(LOCAL_OPTIMIZED_IMAGE_MAP[page.showcaseImage]),
+      `Expected optimized showcaseImage on ${page.slug}`,
+    );
     const meta = buildSeoMetadata(page.path, 'https://iranvij.ir');
     assert.equal(meta.isNotFound, false);
     assert.equal(meta.canonicalUrl, `https://iranvij.ir${page.path}`);
+    assert.equal(meta.ogImageAlt, page.imageAlt);
     assert.ok(!titles.has(meta.title), `Duplicate title: ${meta.title}`);
     assert.ok(!descs.has(meta.description), `Duplicate desc: ${meta.description}`);
     titles.add(meta.title);
@@ -228,18 +289,29 @@ test('SEO metadata, JSON-LD, robots.txt, and sitemap.xml cover home and all 7 se
   }
 
   const graph = buildStructuredDataGraph(
-    '/services/ecommerce-website-design',
+    '/services/fashion-clothing-website-design',
     'https://iranvij.ir',
   ) as { '@graph': Array<{ '@type': string }> };
   const types = graph['@graph'].map((node) => node['@type']);
-  assert.deepEqual(types, ['Organization', 'WebSite', 'BreadcrumbList', 'Service']);
+  assert.deepEqual(types, [
+    'Organization',
+    'WebSite',
+    'BreadcrumbList',
+    'Service',
+    'FAQPage',
+  ]);
+
+  const notFoundMeta = buildSeoMetadata('/unknown-route-xyz', 'https://iranvij.ir');
+  assert.equal(notFoundMeta.isNotFound, true);
+  assert.equal(notFoundMeta.noIndex, true);
 
   const robots = generateRobotsTxt('https://iranvij.ir');
   assert.ok(robots.includes('Disallow: /api/'));
+  assert.ok(robots.includes('Disallow: /admin'));
   assert.ok(robots.includes('Sitemap: https://iranvij.ir/sitemap.xml'));
 
   const sitemap = generateSitemapXml('https://iranvij.ir');
-  assert.ok(sitemap.includes('https://iranvij.ir/services/custom-website-design'));
+  assert.ok(sitemap.includes('https://iranvij.ir/services/cosmetics-website-design'));
 
   const injected = injectSeoIntoHtml(
     '<html><head><!-- SEO_HEAD_START --><title>Old</title><!-- SEO_HEAD_END --></head></html>',
@@ -247,6 +319,96 @@ test('SEO metadata, JSON-LD, robots.txt, and sitemap.xml cover home and all 7 se
     'https://iranvij.ir',
   );
   assert.ok(injected.includes('<link rel="canonical" href="https://iranvij.ir/services/cafe-restaurant-website-design" />'));
+  assert.ok(injected.includes('og:image:alt'));
   assert.ok(injected.includes('application/ld+json'));
+
+  const adminMeta = buildSeoMetadata('/admin', 'https://iranvij.ir');
+  assert.equal(adminMeta.isNotFound, false);
+  assert.equal(adminMeta.noIndex, true);
+
+  const adminInjected = injectSeoIntoHtml(
+    '<html><head><!-- SEO_HEAD_START --><title>Old</title><!-- SEO_HEAD_END --></head></html>',
+    '/admin',
+    'https://iranvij.ir',
+  );
+  assert.ok(adminInjected.includes('content="noindex, follow"'));
 });
+
+test('WEBSITE_TYPES provides exactly 7 unique website categories with distinct uploaded showcase images and valid service pages', () => {
+  assert.equal(WEBSITE_TYPES.length, 7);
+  const ids = new Set<string>();
+  const visualKeys = new Set<string>();
+  const cardAlts = new Set<string>();
+
+  for (const item of WEBSITE_TYPES) {
+    assert.ok(item.title.trim().length > 0);
+    assert.ok(item.consultationTopic.trim().length > 0);
+    assert.ok(
+      item.imageAlt.trim().length > 15 && !cardAlts.has(item.imageAlt),
+      `Expected unique imageAlt for ${item.id}`,
+    );
+    cardAlts.add(item.imageAlt);
+    assert.ok(!ids.has(item.id), `Duplicate website type id: ${item.id}`);
+    ids.add(item.id);
+
+    assert.ok(
+      item.image.startsWith('/assets/aistudio/') &&
+        Boolean(LOCAL_OPTIMIZED_IMAGE_MAP[item.image]),
+      `Missing optimized uploaded image for ${item.id}: ${item.image}`,
+    );
+    assert.ok(!visualKeys.has(item.image), `Duplicate visual asset: ${item.image}`);
+    visualKeys.add(item.image);
+
+    const slug = item.servicePath.replace('/services/', '');
+    const servicePage = SERVICE_SEO_BY_SLUG[slug];
+    assert.ok(servicePage, `Invalid servicePath for ${item.id}: ${item.servicePath}`);
+    assert.equal(
+      servicePage.showcaseImage,
+      item.image,
+      `Mismatch between card image and detail page showcaseImage for ${item.id}`,
+    );
+  }
+});
+
+test('pickClosestSlideIndex selects nearest card edge for RTL/LTR tracks', () => {
+  assert.equal(pickClosestSlideIndex([], 500), 0);
+  assert.equal(pickClosestSlideIndex([1100, 720, 340], 700), 1);
+  assert.equal(pickClosestSlideIndex([150, 520, 910], 180), 0);
+  assert.equal(pickClosestSlideIndex([150, 520, 910], 890), 2);
+});
+
+test('ordersDb persists orders and updates statuses cleanly', () => {
+  const uniqueCode = `IRV-TEST-${Date.now()}`;
+  const created = insertOrderRecord({
+    trackingCode: uniqueCode,
+    customerName: 'تست واحد',
+    phone: '09170029069',
+    businessName: 'فروشگاه تست',
+    websiteType: 'طراحی سایت پوشاک و لباس',
+    budget: '۲۰ تا ۴۰ میلیون تومان',
+    description: 'سفارش تست خودکار',
+    source: 'service_page',
+  });
+
+  assert.equal(created.trackingCode, uniqueCode);
+  assert.equal(created.status, 'new');
+
+  const found = listOrders({ search: uniqueCode });
+  assert.equal(found.length, 1);
+  assert.equal(found[0].customerName, 'تست واحد');
+
+  const updated = updateOrderStatusById(created.id, 'reviewing');
+  assert.equal(updated?.status, 'reviewing');
+
+  assert.equal(deleteOrderById(created.id), true);
+});
+
+test('adminAuth creates and verifies HMAC Bearer tokens and rejects tampering', () => {
+  const token = createAdminSessionToken();
+  assert.equal(verifyAdminSessionToken(`Bearer ${token}`), true);
+  assert.equal(verifyAdminSessionToken(`Bearer ${token}tamper`), false);
+  assert.equal(verifyAdminSessionToken(undefined), false);
+});
+
+
 

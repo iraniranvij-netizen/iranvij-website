@@ -51,12 +51,19 @@ export function ConsultationModal({
   }, [selectedPlan]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      document.body.style.overflow = '';
+      return;
+    }
+    document.body.style.overflow = 'hidden';
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', handleEsc);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -107,14 +114,14 @@ export function ConsultationModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="consultation-modal-heading"
     >
       <div
-        className="glass-surface w-full max-w-2xl rounded-[28px] border border-purple-400/30 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="glass-surface w-full max-w-2xl rounded-[28px] border border-purple-400/30 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -124,10 +131,10 @@ export function ConsultationModal({
               id="consultation-modal-heading"
               className="text-lg sm:text-xl font-extrabold text-white"
             >
-              مشاوره رایگان و ثبت سفارش Iranvij
+              مشاوره و شروع پروژه با Iranvij
             </h2>
             <p className="text-xs text-white/60 mt-0.5">
-              مشاوره اولیه کاملاً رایگان است
+              مشاوره اولیه و بررسی ایده پروژه رایگان است
             </p>
           </div>
           <button
@@ -285,13 +292,22 @@ export function ConsultationModal({
                       onChange={(e) => setPlan(e.target.value)}
                       className="w-full rounded-xl bg-[#120c16] border border-white/15 focus:border-purple-400 px-3.5 py-2.5 text-sm text-white focus:outline-none"
                     >
+                      {![
+                        ...PRICING_PLANS.map((p) => p.title),
+                        'شروع پروژه من',
+                        'مشاوره و شروع پروژه',
+                      ].includes(plan) && (
+                        <option value={plan}>{plan}</option>
+                      )}
                       {PRICING_PLANS.map((p) => (
                         <option key={p.id} value={p.title}>
                           {p.title}
                         </option>
                       ))}
-                      <option value="سفارش طراحی سایت">سفارش طراحی سایت</option>
-                      <option value="مشاوره رایگان">مشاوره رایگان</option>
+                      <option value="شروع پروژه من">شروع پروژه من</option>
+                      <option value="مشاوره و شروع پروژه">
+                        مشاوره و شروع پروژه
+                      </option>
                     </select>
                   </div>
 
@@ -324,7 +340,7 @@ export function ConsultationModal({
                     {submittingForm && (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     )}
-                    <span>ثبت درخواست مشاوره رایگان</span>
+                    <span>ارسال درخواست و شروع پروژه</span>
                   </button>
                 </form>
               )}

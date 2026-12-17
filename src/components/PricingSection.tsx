@@ -32,17 +32,13 @@ export function PricingSection({ onSelectPlan }: PricingSectionProps) {
               aria-hidden="true"
               className="w-1.5 h-1.5 rounded-full bg-purple-400 shadow-[0_0_8px_#a855f7]"
             />
-            <span>پلن‌های طراحی سایت</span>
+            <span>مسیرها و پلن‌های اجرایی</span>
           </div>
-          <h2 className="text-2xl sm:text-4xl font-extrabold text-white mb-3">
-            پلن مناسب کسب‌وکار خودت رو انتخاب کن
+          <h2 className="text-2xl sm:text-4xl font-extrabold text-white mb-3 [text-wrap:balance]">
+            برای شروع، مسیر مناسب کسب‌وکارتان را انتخاب کنید.
           </h2>
-          <p className="text-sm sm:text-base text-white/70 max-w-2xl">
-            از شروع اقتصادی تا طراحی اختصاصی، در{' '}
-            <span className="font-latin font-semibold text-white" dir="ltr">
-              Iranvij
-            </span>{' '}
-            بهترین راهکار را انتخاب کن.
+          <p className="text-sm sm:text-base text-white/70 max-w-2xl leading-relaxed">
+            از یک وب‌سایت اقتصادی برای شروع تا یک فروشگاه اینترنتی پیشرفته؛ متناسب با بودجه، اهداف و امکانات موردنیاز شما، بهترین راهکار را طراحی می‌کنیم.
           </p>
         </div>
 

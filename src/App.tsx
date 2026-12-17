@@ -2,7 +2,7 @@ import { useState, useEffect, lazy, Suspense } from 'react';
 import { IRANVIJ_BRAND } from './data/iranvijData';
 import { FloatingHeader } from './components/FloatingHeader';
 import { HeroSection } from './components/HeroSection';
-import { PortfolioSlider } from './components/PortfolioSlider';
+import { WebsiteTypesSlider } from './components/WebsiteTypesSlider';
 import { ServicesSection } from './components/ServicesSection';
 import { PricingSection } from './components/PricingSection';
 import { ConsultationSection } from './components/ConsultationSection';
@@ -12,16 +12,21 @@ import { CloudImage } from './components/CloudImage';
 import {
   buildSeoMetadata,
   buildStructuredDataGraph,
+  isAdminPath,
   normalizePathname,
   resolveServicePageByPath,
 } from './utils/seoLogic';
+
+import { ServiceLandingView } from './components/ServiceLandingView';
+
+import { SERVICE_SEO_PAGES } from './data/seoPages';
 
 const ConsultationModal = lazy(() =>
   import('./components/ConsultationModal').then((m) => ({
     default: m.ConsultationModal,
   })),
 );
-const ServiceLandingView = lazy(() => import('./components/ServiceLandingView'));
+const AdminOrdersView = lazy(() => import('./components/AdminOrdersView'));
 
 export default function App() {
   const [currentPath, setCurrentPath] = useState<string>(() =>
@@ -30,7 +35,6 @@ export default function App() {
       : '/',
   );
   const [modalOpen, setModalOpen] = useState(false);
-  const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState('پلن حرفه‌ای');
 
   useEffect(() => {
@@ -50,20 +54,31 @@ export default function App() {
     const meta = buildSeoMetadata(currentPath, origin);
     document.title = meta.title;
 
-    const descEl = document.querySelector('meta[name="description"]');
-    if (descEl) descEl.setAttribute('content', meta.description);
+    const setMetaContent = (selector: string, content: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute('content', content);
+    };
+
+    setMetaContent('meta[name="description"]', meta.description);
+    setMetaContent(
+      'meta[name="robots"]',
+      meta.isNotFound || meta.noIndex
+        ? 'noindex, follow'
+        : 'index, follow, max-image-preview:large',
+    );
 
     const canonicalEl = document.querySelector('link[rel="canonical"]');
     if (canonicalEl) canonicalEl.setAttribute('href', meta.canonicalUrl);
 
-    const ogTitleEl = document.querySelector('meta[property="og:title"]');
-    if (ogTitleEl) ogTitleEl.setAttribute('content', meta.ogTitle);
+    setMetaContent('meta[property="og:title"]', meta.ogTitle);
+    setMetaContent('meta[property="og:description"]', meta.ogDescription);
+    setMetaContent('meta[property="og:url"]', meta.canonicalUrl);
+    setMetaContent('meta[property="og:image"]', meta.ogImage);
+    setMetaContent('meta[property="og:image:alt"]', meta.ogImageAlt);
 
-    const ogDescEl = document.querySelector('meta[property="og:description"]');
-    if (ogDescEl) ogDescEl.setAttribute('content', meta.ogDescription);
-
-    const ogUrlEl = document.querySelector('meta[property="og:url"]');
-    if (ogUrlEl) ogUrlEl.setAttribute('content', meta.canonicalUrl);
+    setMetaContent('meta[name="twitter:title"]', meta.ogTitle);
+    setMetaContent('meta[name="twitter:description"]', meta.ogDescription);
+    setMetaContent('meta[name="twitter:image"]', meta.ogImage);
 
     const jsonLdEl = document.getElementById('iranvij-jsonld');
     if (jsonLdEl) {
@@ -78,7 +93,7 @@ export default function App() {
     if (typeof window !== 'undefined' && normalized !== currentPath) {
       window.history.pushState({}, '', normalized);
       setCurrentPath(normalized);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
   };
 
@@ -89,10 +104,15 @@ export default function App() {
     setModalOpen(true);
   };
 
-  const activeServicePage = resolveServicePageByPath(currentPath);
+  const isAdminRoute = isAdminPath(currentPath);
+  const activeServicePage = isAdminRoute
+    ? null
+    : resolveServicePageByPath(currentPath);
+  const isNotFoundRoute =
+    !isAdminRoute && !activeServicePage && currentPath !== '/';
 
   return (
-    <div className="relative min-h-screen bg-[#070507] text-white overflow-x-hidden">
+    <div className="relative min-h-screen bg-[#070507] text-white overflow-x-clip">
       {/* Fixed full-bleed leather texture background with warm top-left lighting */}
       <div
         aria-hidden="true"
@@ -122,29 +142,69 @@ export default function App() {
         onOpenConsultation={openConsultation}
         onNavigate={navigateTo}
         currentPath={currentPath}
-        hidden={projectModalOpen}
       />
 
       <main className="relative z-10">
-        {activeServicePage ? (
+        {isAdminRoute ? (
           <Suspense fallback={<div className="min-h-[70vh]" />}>
-            <ServiceLandingView
-              page={activeServicePage}
-              onNavigate={navigateTo}
-              onOpenConsultation={openConsultation}
-            />
+            <AdminOrdersView onNavigate={navigateTo} />
           </Suspense>
+        ) : activeServicePage ? (
+          <ServiceLandingView
+            page={activeServicePage}
+            onNavigate={navigateTo}
+            onOpenConsultation={openConsultation}
+          />
+        ) : isNotFoundRoute ? (
+          <section
+            dir="rtl"
+            className="pt-32 pb-24 px-4 sm:px-6 min-h-[75vh] flex items-center justify-center"
+          >
+            <div className="glass-surface max-w-2xl w-full rounded-[30px] p-8 sm:p-10 text-center space-y-5 border border-white/15">
+              <p className="font-latin text-5xl font-extrabold text-neon-purple">
+                404
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
+                صفحه مورد نظر پیدا نشد
+              </h1>
+              <p className="text-sm text-white/75 leading-relaxed">
+                ممکن است نشانی واردشده تغییر کرده یا اشتباه تایپ شده باشد. می‌توانید به صفحه اصلی برگردید یا یکی از خدمات تخصصی طراحی سایت ایرانویج را انتخاب کنید.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <a
+                  href="/"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateTo('/');
+                  }}
+                  className="btn-purple-glow px-6 py-3 rounded-full text-sm font-semibold text-white"
+                >
+                  بازگشت به صفحه اصلی
+                </a>
+                <a
+                  href={SERVICE_SEO_PAGES[0].path}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateTo(SERVICE_SEO_PAGES[0].path);
+                  }}
+                  className="btn-dark-glass px-6 py-3 rounded-full text-sm font-medium text-white/90"
+                >
+                  مشاهده نمونه‌کارها
+                </a>
+              </div>
+            </div>
+          </section>
         ) : (
           <>
             <HeroSection onOpenConsultation={openConsultation} />
-            <PortfolioSlider
-              onOrderSimilar={(title) => openConsultation(title)}
-              onProjectModalOpenChange={setProjectModalOpen}
+            <WebsiteTypesSlider
+              onNavigate={navigateTo}
+              onOpenConsultation={openConsultation}
             />
-            <ServicesSection />
             <PricingSection
               onSelectPlan={(planTitle) => openConsultation(planTitle)}
             />
+            <ServicesSection />
             <ConsultationSection onOpenConsultation={openConsultation} />
           </>
         )}
