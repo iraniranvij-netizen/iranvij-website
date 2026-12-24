@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /admin
 
-Sitemap: https://iranvij.ir/sitemap.xml
+Sitemap: https://iranvijsite.ir/sitemap.xml

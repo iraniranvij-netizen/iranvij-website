@@ -410,5 +410,55 @@ test('adminAuth creates and verifies HMAC Bearer tokens and rejects tampering', 
   assert.equal(verifyAdminSessionToken(undefined), false);
 });
 
+test('fetchWithTimeout aborts stalled external requests cleanly', async () => {
+  const { fetchWithTimeout } = await import('./network');
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(new DOMException('The operation was aborted.', 'AbortError'));
+      });
+    })) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => fetchWithTimeout('https://blocked.example.test/api', {}, 25),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('index.html and index.css self-host Vazirmatn & Plus Jakarta Sans without Google Fonts runtime dependencies', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.equal(html.includes('fonts.googleapis.com'), false);
+  assert.equal(html.includes('fonts.gstatic.com'), false);
+  assert.equal(html.includes('res.cloudinary.com'), false);
+
+  const css = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+  assert.ok(css.includes("font-family: 'Vazirmatn'"));
+  assert.ok(css.includes("font-family: 'Plus Jakarta Sans'"));
+  assert.ok(css.includes('font-display: swap;'));
+
+  for (const file of [
+    'vazirmatn-arabic.woff2',
+    'vazirmatn-latin.woff2',
+    'vazirmatn-latin-ext.woff2',
+    'plus-jakarta-sans-latin.woff2',
+    'plus-jakarta-sans-latin-ext.woff2',
+  ]) {
+    assert.equal(
+      fs.existsSync(path.resolve('src/assets/fonts', file)),
+      true,
+      `Missing self-hosted font: ${file}`,
+    );
+  }
+});
+
+
 
 

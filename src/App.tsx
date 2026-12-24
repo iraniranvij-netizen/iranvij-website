@@ -146,7 +146,16 @@ export default function App() {
 
       <main className="relative z-10">
         {isAdminRoute ? (
-          <Suspense fallback={<div className="min-h-[70vh]" />}>
+          <Suspense
+            fallback={
+              <div
+                dir="rtl"
+                className="min-h-[70vh] flex items-center justify-center text-sm text-white/75"
+              >
+                در حال بارگذاری پنل مدیریت...
+              </div>
+            }
+          >
             <AdminOrdersView onNavigate={navigateTo} />
           </Suspense>
         ) : activeServicePage ? (

@@ -1,5 +1,6 @@
 import {
   buildSupabaseOrderPayload,
+  generateTrackingCode,
   mapPortfolioRowToItem,
   mapTemplateRowToItem,
   type ConsultationFormInput,
@@ -8,6 +9,7 @@ import {
   type ServiceOrderInput,
   type WebsiteTemplateRow,
 } from '../utils/agencyLogic';
+import { fetchWithTimeout } from '../utils/network';
 
 export interface OrderSubmissionResult {
   success: boolean;
@@ -23,44 +25,71 @@ export async function submitServiceOrder(
   input: ServiceOrderInput,
 ): Promise<OrderSubmissionResult> {
   try {
-    const res = await fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
+    const res = await fetchWithTimeout(
+      '/api/orders',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      },
+      8_000,
+    );
 
     const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('application/json')) {
+    if (contentType.includes('application/json')) {
+      const data = (await res.json()) as {
+        success?: boolean;
+        trackingCode?: string;
+        error?: string;
+      };
+
+      if (res.ok && data.success && data.trackingCode) {
+        return {
+          success: true,
+          trackingCode: data.trackingCode,
+        };
+      }
+
       return {
         success: false,
-        error: 'پاسخ نامعتبر از سرور دریافت شد. لطفاً دوباره تلاش کنید.',
+        error:
+          data.error ||
+          'ثبت سفارش در سرور با خطا مواجه شد. لطفاً دوباره تلاش کنید.',
       };
     }
+  } catch {
+    // Fall through to direct Supabase client when Express backend is unavailable (e.g. GitHub Pages)
+  }
 
-    const data = (await res.json()) as {
-      success?: boolean;
-      trackingCode?: string;
-      error?: string;
-    };
+  const payload = buildSupabaseOrderPayload({
+    name: input.name,
+    phone: input.phone,
+    plan: input.websiteType,
+    businessName: input.businessName,
+    notes: input.notes,
+  });
 
-    if (res.ok && data.success && data.trackingCode) {
+  try {
+    const { supabase } = await getFallbackSupabaseClient();
+    const { error } = await supabase.from('orders').insert(payload);
+
+    if (error) {
       return {
-        success: true,
-        trackingCode: data.trackingCode,
+        success: false,
+        error:
+          'ثبت سفارش در سرور با خطا مواجه شد. لطفاً دوباره تلاش کنید یا با شماره 09170029069 تماس بگیرید.',
       };
     }
 
     return {
-      success: false,
-      error:
-        data.error ||
-        'ثبت سفارش در سرور با خطا مواجه شد. لطفاً دوباره تلاش کنید.',
+      success: true,
+      trackingCode: generateTrackingCode(),
     };
   } catch {
     return {
       success: false,
       error:
-        'ارتباط با سرور برقرار نشد. لطفاً اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.',
+        'ارتباط با سرور برقرار نشد. لطفاً اتصال اینترنت را بررسی کرده یا با شماره 09170029069 تماس بگیرید.',
     };
   }
 }
@@ -70,11 +99,15 @@ export async function submitOrderToSupabase(
 ): Promise<OrderSubmissionResult> {
   // Primary path: same-origin Express backend forwards to SQLite orders DB + Supabase
   try {
-    const res = await fetch('/api/consultation', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
+    const res = await fetchWithTimeout(
+      '/api/consultation',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      },
+      8_000,
+    );
 
     const contentType = res.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
@@ -90,7 +123,7 @@ export async function submitOrderToSupabase(
           trackingCode:
             data.trackingCode ||
             data.requestId ||
-            `IRV-${Date.now().toString(36).toUpperCase()}`,
+            generateTrackingCode(),
         };
       }
       return {
@@ -119,7 +152,7 @@ export async function submitOrderToSupabase(
 
     return {
       success: true,
-      trackingCode: `IRV-${Date.now().toString(36).toUpperCase()}`,
+      trackingCode: generateTrackingCode(),
     };
   } catch {
     return {
@@ -178,7 +211,7 @@ export async function fetchActiveTemplates(): Promise<MappedShowcaseItem[]> {
 
 export async function fetchShowcaseItems(): Promise<MappedShowcaseItem[]> {
   try {
-    const res = await fetch('/api/showcase');
+    const res = await fetchWithTimeout('/api/showcase', {}, 6_000);
     const contentType = res.headers.get('content-type') || '';
     if (res.ok && contentType.includes('application/json')) {
       const data = (await res.json()) as { items?: MappedShowcaseItem[] };

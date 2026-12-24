@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { ORDER_STATUS_META } from '../utils/agencyLogic';
+import { fetchWithTimeout } from '../utils/network';
 
 type OrderStatus = 'new' | 'reviewing' | 'contacted' | 'completed';
 type AdminAuthMode = 'env' | 'claimed' | 'unclaimed';
@@ -75,9 +76,15 @@ export default function AdminOrdersView({ onNavigate }: AdminOrdersViewProps) {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/admin/status')
-      .then((res) => res.json())
-      .then((data: { mode?: AdminAuthMode }) => {
+    fetchWithTimeout('/api/admin/status', {}, 8_000)
+      .then(async (res) => {
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          throw new Error('Admin API unavailable');
+        }
+        return (await res.json()) as { mode?: AdminAuthMode };
+      })
+      .then((data) => {
         if (!active) return;
         setAuthMode(data.mode ?? 'claimed');
       })
@@ -94,14 +101,23 @@ export default function AdminOrdersView({ onNavigate }: AdminOrdersViewProps) {
     setLoadingOrders(true);
     setOrdersError(null);
     try {
-      const res = await fetch('/api/admin/orders', {
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
+      const res = await fetchWithTimeout(
+        '/api/admin/orders',
+        {
+          headers: {
+            Authorization: `Bearer ${sessionToken}`,
+          },
         },
-      });
+        10_000,
+      );
       if (res.status === 401) {
         setToken(null);
         setAuthError('نشست مدیریت منقضی شده است. لطفاً دوباره وارد شوید.');
+        return;
+      }
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setOrdersError('سرویس مدیریت سرور در دسترس نیست.');
         return;
       }
       const data = (await res.json()) as {
@@ -148,11 +164,21 @@ export default function AdminOrdersView({ onNavigate }: AdminOrdersViewProps) {
     try {
       const endpoint =
         authMode === 'unclaimed' ? '/api/admin/setup' : '/api/admin/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: passcodeInput.trim() }),
-      });
+      const res = await fetchWithTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: passcodeInput.trim() }),
+        },
+        10_000,
+      );
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setAuthError('سرور مدیریت در میزبانی استاتیک فعال نیست.');
+        return;
+      }
 
       const data = (await res.json()) as {
         success?: boolean;
@@ -182,18 +208,28 @@ export default function AdminOrdersView({ onNavigate }: AdminOrdersViewProps) {
     setOrdersError(null);
 
     try {
-      const res = await fetch(`/api/admin/orders/${orderId}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+      const res = await fetchWithTimeout(
+        `/api/admin/orders/${orderId}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ status: newStatus }),
         },
-        body: JSON.stringify({ status: newStatus }),
-      });
+        10_000,
+      );
 
       if (res.status === 401) {
         setToken(null);
         setAuthError('نشست شما منقضی شده است. لطفاً دوباره وارد شوید.');
+        return;
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setOrdersError('پاسخ نامعتبر از سرور مدیریت دریافت شد.');
         return;
       }
 

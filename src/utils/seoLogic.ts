@@ -21,7 +21,7 @@ export interface RouteSeoMetadata {
   noIndex?: boolean;
 }
 
-const DEFAULT_PUBLIC_ORIGIN = 'https://iranvij.ir';
+const DEFAULT_PUBLIC_ORIGIN = 'https://iranvijsite.ir';
 const HOME_OG_IMAGE_PATH = '/assets/optimized/hero-laptop-1080w.webp';
 const LOGO_IMAGE_PATH =
   '/assets/aistudio/file_00000000ddec8210aaaea8e19dd545a4_064bdac6.png';
